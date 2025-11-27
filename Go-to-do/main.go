@@ -22,7 +22,7 @@ var rnd *renderer.Render
 var db *mgo.Database
 
 const (
-	hostName   string = "localhost:27017"
+	hostName   string = "localhost:2701"
 	dbName     string = "demo_todo"
 	collection string = "todo"
 	port       string = "9000"
