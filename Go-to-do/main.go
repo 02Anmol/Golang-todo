@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi"
@@ -21,7 +22,7 @@ var rnd *renderer.Render
 var db *mgo.Database
 
 const (
-	hostName   string = "localhost:2701"
+	hostName   string = "localhost:27017"
 	dbName     string = "demo_todo"
 	collection string = "todo"
 	port       string = "9000"
@@ -37,16 +38,17 @@ type (
 	todo struct {
 		ID        string    `json:"ID"`
 		Title     string    `json:"title"`
-		Completed string    `json:"completed"`
+		Completed bool      `json:"completed"`
 		CreatedAt time.Time `json:"created_at"`
 	}
 )
 
 func init() {
-	rnd := renderer.New()
+	rnd = renderer.New()
 	sess, err := mgo.Dial(hostName)
 	checkErr(err)
 	sess.SetMode(mgo.Monotonic, true)
+	db = sess.DB(dbName)
 }
 
 func homeHandler(w http.ResponseWriter, r *http.Request) {
@@ -57,8 +59,8 @@ func homeHandler(w http.ResponseWriter, r *http.Request) {
 func fetchTodos(w http.ResponseWriter, r *http.Request) {
 	todos := []todoModel{}
 
-	if err := db.C(db.CollectionName).Find(bson.M{}).All(&todos); err != nil {
-		renderer.JSON(w, http.StatusProcessing, renderer.M{
+	if err := db.C(collection).Find(bson.M{}).All(&todos); err != nil {
+		rnd.JSON(w, http.StatusProcessing, renderer.M{
 			"Message": "Failed to fetch todo",
 			"error":   err,
 		})
@@ -101,7 +103,7 @@ func createTodo(w http.ResponseWriter, r *http.Request) {
 		CreatedAt: time.Now(),
 	}
 
-	if err := db.C(db.CollectionName).Insert(&tm); err != nil {
+	if err := db.C(collection).Insert(&tm); err != nil {
 		rnd.JSON(w, http.StatusProcessing, renderer.M{
 			"message": "Failed to save too",
 			"error":   err,
@@ -116,16 +118,16 @@ func createTodo(w http.ResponseWriter, r *http.Request) {
 }
 
 func deleteTodo(w http.ResponseWriter, r *http.Request) {
-	id := string.TrimSpace(chi.URLParam(r, "id"))
+	id := strings.TrimSpace(chi.URLParam(r, "id"))
 
-	if !bson.IsObjectHex(id) {
+	if !bson.IsObjectIdHex(id) {
 		rnd.JSON(w, http.StatusBadRequest, renderer.M{
 			"message": "The id is invalid",
 		})
 		return
 	}
 
-	if err := db.C(db.CollectionName).RemoveId(bson.ObjectIdHex(id)); err != nil {
+	if err := db.C(collection).RemoveId(bson.ObjectIdHex(id)); err != nil {
 		rnd.JSON(w, http.StatusProcessing, renderer.M{
 			"message": "failed to delete todo",
 			"error":   err,
@@ -139,7 +141,7 @@ func deleteTodo(w http.ResponseWriter, r *http.Request) {
 }
 
 func updateTodo(w http.ResponseWriter, r *http.Request) {
-	id := string.TrimSpace(chi.URLParam(r, "id"))
+	id := strings.TrimSpace(chi.URLParam(r, "id"))
 
 	if !bson.IsObjectIdHex(id) {
 		rnd.JSON(w, http.StatusBadRequest, renderer.M{
@@ -162,10 +164,10 @@ func updateTodo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := db.C(collectionName).
+	if err := db.C(collection).
 		Update(
 			bson.M{"_id": bson.ObjectIdHex(id)},
-			bson.M{"title": t.Title, "complete": t.Completed},
+			bson.M{"title": t.Title, "completed": t.Completed},
 		); err != nil {
 		rnd.JSON(w, http.StatusProcessing, renderer.M{
 			"messgae": "failed to upadte todo",
@@ -173,6 +175,9 @@ func updateTodo(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	rnd.JSON(w, http.StatusOK, renderer.M{
+		"message": "todo updated successfully",
+	})
 }
 
 func main() {
@@ -182,10 +187,10 @@ func main() {
 	r := chi.NewRouter()
 	r.Use(middleware.Logger)
 	r.Get("/", homeHandler)
-	r.Mount("/", todoHandler)
+	r.Mount("/", todoHandler())
 
 	srv := &http.Server{
-		Addr:         port,
+		Addr:         ":" + port,
 		Handler:      r,
 		ReadTimeout:  60 * time.Second,
 		WriteTimeout: 60 * time.Second,
@@ -202,8 +207,8 @@ func main() {
 	<-stopChan
 	log.Println("Shutting Down Server....")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	srv.Shutdown(ctx)
 	defer cancel()
+	srv.Shutdown(ctx)
 	log.Println("Serevr Gracefully Stop....")
 }
 
